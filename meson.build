@@ -367,6 +367,10 @@ foreach _p : [
     'protocols/dwl-ipc-unstable-v2.xml'],
   ['org-kde-plasma-virtual-desktop',
     'protocols/org-kde-plasma-virtual-desktop.xml'],
+  ['fake-input',
+    'protocols/fake-input.xml'],
+  ['kde-lockscreen-overlay-v1',
+    'protocols/kde-lockscreen-overlay-v1.xml'],
   ['wlr-foreign-toplevel-management-unstable-v1',
     'protocols/wlr-foreign-toplevel-management-unstable-v1.xml'],
   ['wlr-data-control-unstable-v1',
@@ -499,11 +503,13 @@ _noctalia_sources = files(
   'src/dbus/network/wpa_supplicant_service.cpp',
   'src/dbus/polkit/polkit_agent.cpp',
   'src/dbus/polkit/polkit_session_support.cpp',
+  'src/dbus/notification/kde_job_view_server.cpp',
   'src/dbus/notification/kde_notification_client.cpp',
   'src/dbus/notification/notification_poll_source.cpp',
   'src/dbus/notification/notification_service.cpp',
   'src/dbus/power/power_profiles_service.cpp',
   'src/dbus/secret/secret_collection_probe.cpp',
+  'src/dbus/launcher_entry/launcher_entry_service.cpp',
   'src/dbus/session_bus.cpp',
   'src/dbus/system_bus.cpp',
   'src/dbus/tray/fcitx_status.cpp',
@@ -514,6 +520,8 @@ _noctalia_sources = files(
   'src/hooks/battery_hook_state.cpp',
   'src/hooks/hook_manager.cpp',
   'src/idle/idle_inhibitor.cpp',
+  'src/idle/gamepad_activity.cpp',
+  'src/system/game_mode.cpp',
   'src/idle/idle_grace_overlay.cpp',
   'src/idle/idle_manager.cpp',
   'src/idle/plugin_idle_watches.cpp',
@@ -529,6 +537,7 @@ _noctalia_sources = files(
   'src/launcher/dmenu_stdin_provider.cpp',
   'src/launcher/emoji_provider.cpp',
   'src/launcher/fuzzy_match.cpp',
+  'src/launcher/krunner_provider.cpp',
   'src/launcher/math_provider.cpp',
   'src/launcher/panel_catalog.cpp',
   'src/launcher/panel_provider.cpp',
@@ -546,6 +555,7 @@ _noctalia_sources = files(
   'src/notification/notification_history_store.cpp',
   'src/pipewire/pipewire_service.cpp',
   'src/pipewire/pipewire_error.cpp',
+  'src/pipewire/audio_card_profiles.cpp',
   'src/pipewire/audio_glyphs.cpp',
   'src/pipewire/audio_media_class.cpp',
   'src/pipewire/audio_route_selection.cpp',
@@ -827,6 +837,8 @@ _noctalia_sources = files(
   'src/shell/bar/widgets/plugin_widget.cpp',
   'src/shell/bar/widgets/power_profile_widget.cpp',
   'src/shell/bar/widgets/power_profile_widget_definition.cpp',
+  'src/shell/bar/widgets/job_progress_widget.cpp',
+  'src/shell/bar/widgets/job_progress_widget_definition.cpp',
   'src/shell/bar/widgets/privacy_widget.cpp',
   'src/shell/bar/widgets/privacy_widget_definition.cpp',
   'src/shell/bar/widgets/screenshot_widget_definition.cpp',
@@ -841,6 +853,7 @@ _noctalia_sources = files(
   'src/shell/bar/widgets/sysmon_widget.cpp',
   'src/shell/bar/widgets/sysmon_widget_definition.cpp',
   'src/shell/bar/widgets/taskbar_widget.cpp',
+  'src/shell/bar/widgets/taskbar_preview_popup.cpp',
   'src/shell/bar/widgets/taskbar_widget_definition.cpp',
   'src/shell/bar/widgets/test_widget.cpp',
   'src/shell/bar/widgets/test_widget_definition.cpp',
@@ -882,6 +895,7 @@ _noctalia_sources = files(
   'src/system/location_service.cpp',
   'src/capture/screencopy_capture.cpp',
   'src/capture/pointer_cursor_capture.cpp',
+  'src/capture/kwin_window_capture.cpp',
   'src/capture/toplevel_thumbnail_capture.cpp',
   'src/capture/screencopy_util.cpp',
   'src/capture/screenshot_capture.cpp',
@@ -949,6 +963,7 @@ _noctalia_sources = files(
   'src/compositors/sway/sway_keyboard_backend.cpp',
   'src/compositors/sway/sway_output_backend.cpp',
   'src/compositors/sway/sway_workspace_backend.cpp',
+  'src/compositors/kde/kde_lock_watcher.cpp',
   'src/compositors/kde/kwin_active_window.cpp',
   'src/compositors/kde/kwin_workspace_backend.cpp',
   'src/compositors/labwc/labwc_workspace_backend.cpp',
@@ -1237,6 +1252,7 @@ if build_tests
     'audio_glyphs',
     'audio_media_class',
     'audio_route_selection',
+    'automatic_dnd_state',
     'battery_health',
     'battery_hook_state',
     'battery_warning_threshold',
@@ -1303,6 +1319,7 @@ if build_tests
     'ipc_service',
     'iwd_diagnostics',
     'kde_color_scheme',
+    'kde_job_view_state',
     'keyboard_layout_label',
     'labwc_occupancy',
     'lane_selection_token',
@@ -1325,6 +1342,7 @@ if build_tests
     'notification_inline_reply',
     'notification_icon_source',
     'notification_internal_history',
+    'notification_job_lifecycle',
     'path_browse',
     'pipewire_error',
     'pipewire_route_cache',
@@ -1341,6 +1359,7 @@ if build_tests
     'plugin_manifest',
     'plugin_process',
     'process',
+    'quiet_hours',
     'plugin_recommendations',
     'plugin_source_locks',
     'plugin_source_paths',
@@ -1353,6 +1372,7 @@ if build_tests
     'scrollbar_geometry',
     'secret_store',
     'security_primitives',
+    'kde_system_settings',
     'settings_search',
     'smart_auto_hide',
     'state_store',
@@ -1361,6 +1381,7 @@ if build_tests
     'sway_workspace_backend',
     'system_monitor_service',
     'taskbar_widget',
+    'taskbar_preview_policy',
     'template_apply_notify',
     'template_apply_shutdown',
     'template_hook_async',
@@ -1410,7 +1431,7 @@ if build_tests
         test_args = [meson.project_source_root() / 'assets']
       elif test_name == 'i18n_supported_languages'
         test_args = [meson.project_source_root() / 'assets' / 'translations']
-      elif test_name == 'settings_search'
+      elif test_name in ['settings_search', 'kde_system_settings']
         test_args = [meson.project_source_root() / 'assets']
       endif
       test(test_name, test_exe, args: test_args)
@@ -1512,6 +1533,49 @@ if build_tests
     )
   endif
   if dbus_run_session.found()
+    screenshot_settings_test_exe = executable('screenshot_settings_test',
+      sources: files('tests/screenshot_settings_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('screenshot_settings_fullscreen', dbus_run_session,
+      args: ['--', 'env', 'NOCTALIA_TEST_PRIVATE_BUS=1', screenshot_settings_test_exe, 'fullscreen'],
+      timeout: 30,
+    )
+    test('screenshot_settings_filename', dbus_run_session,
+      args: ['--', 'env', 'NOCTALIA_TEST_PRIVATE_BUS=1', screenshot_settings_test_exe, 'filename'],
+      timeout: 30,
+    )
+    test('screenshot_settings_done', dbus_run_session,
+      args: ['--', 'env', 'NOCTALIA_TEST_PRIVATE_BUS=1', screenshot_settings_test_exe, 'done'],
+      timeout: 30,
+    )
+    test('screenshot_settings_hint', dbus_run_session,
+      args: ['--', 'env', 'NOCTALIA_TEST_PRIVATE_BUS=1', screenshot_settings_test_exe, 'hint'],
+      timeout: 30,
+    )
+    test('screenshot_settings_recoverable', dbus_run_session,
+      args: ['--', 'env', 'NOCTALIA_TEST_PRIVATE_BUS=1', screenshot_settings_test_exe, 'recoverable'],
+      timeout: 30,
+    )
+    kwin_capture_test_exe = executable('kwin_capture_test',
+      sources: files('tests/kwin_capture_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('kwin_capture', dbus_run_session,
+      args: ['--', 'env', 'NOCTALIA_KWIN_TEST_ISOLATED=1', kwin_capture_test_exe],
+      timeout: 30,
+    )
+    screenshot_kwin_backend_test_exe = executable('screenshot_kwin_backend_test',
+      sources: files('tests/screenshot_kwin_backend_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('screenshot_kwin_backend', dbus_run_session,
+      args: ['--', 'env', 'NOCTALIA_TEST_PRIVATE_BUS=1', screenshot_kwin_backend_test_exe],
+      timeout: 30,
+    )
     url_open_test_exe = executable('url_open_test',
       sources: files('tests/url_open_test.cpp'),
       dependencies: noctalia_core_dep,

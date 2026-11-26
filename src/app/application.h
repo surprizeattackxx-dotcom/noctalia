@@ -8,6 +8,7 @@
 #include "calendar/calendar_service.h"
 #include "capture/screenshot_service.h"
 #include "compositors/compositor_platform.h"
+#include "compositors/kde/kde_lock_watcher.h"
 #include "compositors/keyboard_layout_poll_source.h"
 #include "compositors/workspace_alert_service.h"
 #include "compositors/workspace_poll_source.h"
@@ -15,11 +16,14 @@
 #include "config/config_service.h"
 #include "core/files/file_watcher.h"
 #include "core/timer_manager.h"
+#include "dbus/launcher_entry/launcher_entry_service.h"
 #include "dbus/network/external_ip_service.h"
+#include "dbus/notification/kde_job_view_server.h"
 #include "dbus/notification/notification_poll_source.h"
 #include "dbus/secret/secret_collection_probe.h"
 #include "hooks/battery_hook_state.h"
 #include "hooks/hook_manager.h"
+#include "idle/gamepad_activity.h"
 #include "idle/idle_grace_overlay.h"
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
@@ -30,6 +34,7 @@
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
 #include "net/http_client_poll_source.h"
+#include "notification/automatic_dnd_state.h"
 #include "notification/notification_manager.h"
 #include "render/codecs/thumbnail_service.h"
 #include "render/core/async_texture_cache.h"
@@ -79,6 +84,7 @@
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
 #include "system/desktop_entry_poll_source.h"
+#include "system/game_mode.h"
 #include "system/gamma_service.h"
 #include "system/icon_theme_poll_source.h"
 #include "system/location_poll_source.h"
@@ -222,7 +228,8 @@ private:
   void onSecretServiceCollectionChanged();
   void retrySecretServiceConsumers(bool defaultCollectionUnlocked = false);
   void scheduleNotificationShellRefresh();
-  // Enables the lockscreen DND option when locking and restores the pre-lock state on unlock.
+  // Updates one automatic request without restoring another owner's transient state.
+  void setAutomaticDoNotDisturb(AutomaticDndState::Owner owner, bool active);
   void syncLockScreenDoNotDisturb();
   void syncPolkitAgent();
   bool likelySupportsInSessionPolkit() const noexcept;
@@ -253,6 +260,7 @@ private:
   void onUpowerStateChangedForHooks();
   void onNetworkStateChangedForEvents(const NetworkState& state, NetworkChangeOrigin origin);
   void onBluetoothStateChangedForEvents(const BluetoothState& state, BluetoothStateChangeOrigin origin);
+  void applyGameMode(bool active);
   void onPowerProfileChangedForEvents(const PowerProfilesState& state, PowerProfilesChangeOrigin origin);
   std::vector<PollSource*> currentPollSources();
   std::vector<PollSource*> buildPollSources();
@@ -295,11 +303,21 @@ private:
   std::uint64_t m_outputPowerRequestGeneration = 0;
   std::unique_ptr<AccountsService> m_accountsService;
   std::unique_ptr<ScreenSaverService> m_screenSaverService;
+  std::unique_ptr<compositors::kde::KdeLockWatcher> m_kdeLockWatcher;
+  std::unique_ptr<LauncherEntryService> m_launcherEntries;
   std::unique_ptr<ScreenSaverPollSource> m_screenSaverPollSource;
   std::unique_ptr<SystemMonitorService> m_systemMonitor;
   std::unique_ptr<DebugService> m_debugService;
   IdleInhibitor m_idleInhibitor;
   IdleManager m_idleManager;
+  GamepadActivityMonitor m_gamepadMonitor;
+  GameMode m_gameMode;
+  AutomaticDndState m_automaticDnd;
+  void syncQuietHours();
+  Timer m_quietHoursTimer;
+  bool m_quietHoursActive = false;
+  bool m_gameModeSetCaffeine = false;
+  std::string m_gameModePrevProfile;
   PluginIdleWatches m_pluginIdleWatches;
   IdleGraceOverlay m_idleGraceOverlay;
   std::uint64_t m_idleGraceOverlayGeneration = 0;
@@ -325,7 +343,6 @@ private:
   std::optional<bool> m_notificationDaemonEnabled;
   bool m_notificationDaemonInitFailed = false;
   bool m_notificationShellRefreshScheduled = false;
-  bool m_lockScreenAutoDnd = false;
   BatteryHookState m_batteryHookState;
   BatteryWarningMonitor m_batteryWarningMonitor;
   std::optional<bool> m_prevBatteryPluggedForEvents;
@@ -337,6 +354,7 @@ private:
   std::unique_ptr<KeyboardBacklightService> m_keyboardBacklightService;
   std::unique_ptr<TrayService> m_trayService;
   std::unique_ptr<NotificationDBusHost> m_notificationDbus;
+  std::unique_ptr<KdeJobViewServer> m_kdeJobViewServer; // KIO job progress as notifications (KDE only)
   std::unique_ptr<sdbus::IProxy> m_notificationBusNameWatchProxy;
   bool m_notificationBusNameWatchInstalled = false;
   std::unique_ptr<sdbus::IProxy> m_secretServiceNameWatchProxy;

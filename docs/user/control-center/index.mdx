@@ -107,9 +107,40 @@ show_visualizer = true
 | ----------------- | ---- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `show_visualizer` | bool | `true`  | Show the PipeWire audio visualizer beside the playback controls. Also toggled from the visualizer button in the tab header. |
 
+## Home
+
+```toml
+[control_center.home]
+show_user_card = true
+show_media_card = true
+show_date_time_card = true
+show_weather = true
+hide_media_when_idle = false
+show_user_host = true
+show_uptime = true
+show_version = true
+show_compositor = true
+```
+
+| Option                | Type | Default | Description                                                                                          |
+| --------------------- | ---- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `show_user_card`      | bool | `true`  | Show the avatar and wallpaper card at the top of the Home tab                                        |
+| `show_media_card`     | bool | `true`  | Show the now-playing card                                                                            |
+| `hide_media_when_idle`| bool | `false` | Hide the media card while no player is active; it returns when one appears                           |
+| `show_date_time_card` | bool | `true`  | Show the clock and date card                                                                         |
+| `show_weather`        | bool | `true`  | Show the weather line in the date and time card (needs weather enabled)                              |
+| `show_user_host`      | bool | `true`  | Show the `user@host` line on the user card                                                           |
+| `show_uptime`         | bool | `true`  | Show the uptime line on the user card                                                                |
+| `show_version`        | bool | `true`  | Show the Noctalia version line on the user card                                                      |
+| `show_compositor`     | bool | `true`  | Show the compositor line on the user card                                                            |
+
+Hidden cards give their space to the remaining ones. Shortcuts stay as they are. If the media and date/time cards are both off, the date/time card stays so the shortcuts keep their place.
+
 ## Audio
 
 The Audio tab groups PipeWire output, input, device, and stream controls. Use it for volume changes, muting, selecting devices, and inspecting application streams without opening an external mixer.
+
+Below the application streams, **Other Devices** lists every output and input that is not the current default, each with its own volume slider and mute button, so you can mix a capture card or a second output without making it the default. The output and input menus (the ⋮ button) also list the profiles of the sound card behind the current device, for example Analog Stereo Duplex versus a Digital Stereo (HDMI) output; picking one runs `pactl set-card-profile`. Unavailable profiles, such as an unplugged HDMI port, are hidden. Card profiles need `pactl` (pipewire-pulse).
 
 ## Monitor
 
@@ -138,6 +169,10 @@ On the NetworkManager backend, a Wi-Fi connection that fails shows a notificatio
 While NetworkManager runs a Wi-Fi device as a hotspot (an access-point-mode profile), the tab does not list the hotspot as a joined network or scan on that device, the Wi-Fi list says the device is running a hotspot, and the Wi-Fi shortcut shows a hotspot icon instead of the not-connected one. Turning Wi-Fi off stops the hotspot, since both use the same radio.
 
 ### Enterprise Wi-Fi (802.1X)
+
+The **+** button in the Wi-Fi card header joins a hidden network (one that does not broadcast its name). Enter the exact network name, pick the security (open, WPA/WPA2 Personal, or WPA3 Personal) and type the password; WPA passwords are 8 to 63 characters. NetworkManager and iwd support it; the wpa_supplicant backend does not show the button. NetworkManager saves the profile with the hidden flag after a successful connection, so it reconnects on its own.
+
+The trash button on a saved network, and on a paired Bluetooth device, asks for confirmation: the first click turns it into a red warning button, and a second click within three seconds forgets the network or device. It disarms itself if you do nothing.
 
 Clicking a WPA2/WPA3-Enterprise network opens a credential form instead of the pre-shared-key field: EAP method (PEAP or TTLS), inner authentication, identity, anonymous identity, server domain suffix, and CA certificate path. The password field below the form is the one used for the EAP login.
 
