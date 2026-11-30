@@ -2342,13 +2342,12 @@ void ScreenshotService::onAllOutputsFrameCaptured(
     return;
   }
   if (!error.empty() || !image.has_value()) {
-    kLog.warn("screenshot failed for {}: {}", label, error.empty() ? "empty frame" : error);
-    notifyError(error.empty() ? "Screenshot failed" : error);
-    cancelAllOutputsBatch();
-    return;
+    // One output that cannot be captured (a nested compositor output, a monitor that is off) must not
+    // discard the rest. Skip it; finishAllOutputsBatch reports failure only when nothing was captured.
+    kLog.warn("skipping {} in desktop screenshot: {}", label, error.empty() ? "empty frame" : error);
+  } else {
+    m_allOutputsBatch->frames.push_back(capture::FrozenScreenshot{.output = output, .image = std::move(*image)});
   }
-
-  m_allOutputsBatch->frames.push_back(capture::FrozenScreenshot{.output = output, .image = std::move(*image)});
   DeferredCall::callLater([this] { startNextAllOutputsCapture(); });
 }
 
