@@ -73,7 +73,11 @@ struct NotificationRequest {
   std::optional<NotificationImageData> imageData = std::nullopt;
   std::optional<std::string> category = std::nullopt;
   std::optional<std::string> desktopEntry = std::nullopt;
+  std::optional<int> progress = std::nullopt;
   std::optional<uint32_t> forcedId = std::nullopt;
+  // Distinct operations (jobs) must never share an implicit duplicate's id or controls.
+  // Explicit replacesId updates still work when coalescing is disabled.
+  bool coalesce = true;
 };
 
 class NotificationManager {
@@ -115,6 +119,10 @@ public:
   bool updateBody(uint32_t id, std::string body);
 
   void setActionInvokeCallback(ActionInvokeCallback callback);
+  // Extra in-process action handlers that see every internal action (besides each notification's own
+  // actionHandler); they ignore ids they do not own. Returns a token for removeInternalActionHandler.
+  int addInternalActionHandler(ActionInvokeCallback callback);
+  void removeInternalActionHandler(int token);
   void setCloseCallback(CloseCallback callback);
   void setReplyCallback(ReplyCallback callback);
   bool hasPendingDBusClose(uint32_t id) const noexcept;
@@ -234,6 +242,7 @@ private:
   std::vector<std::pair<int, EventCallback>> m_eventCallbacks;
   ActionInvokeCallback m_actionInvokeCallback;
   std::unordered_map<uint32_t, InternalNotificationActionHandler> m_internalActionHandlers;
+  std::vector<std::pair<int, ActionInvokeCallback>> m_internalBroadcastHandlers;
   CloseCallback m_closeCallback;
   StateCallback m_stateCallback;
   ReplyCallback m_replyCallback;

@@ -13,6 +13,7 @@
 #include "shell/bar/widgets/bluetooth_widget_definition.h"
 #include "shell/bar/widgets/brightness_widget.h"
 #include "shell/bar/widgets/brightness_widget_definition.h"
+#include "shell/bar/widgets/caffeine_widget_definition.h"
 #include "shell/bar/widgets/clipboard_widget.h"
 #include "shell/bar/widgets/clipboard_widget_definition.h"
 #include "shell/bar/widgets/clock_widget.h"
@@ -30,6 +31,8 @@
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_registry.h"
 #include "shell/bar/widgets/idle_inhibitor_widget.h"
+#include "shell/bar/widgets/job_progress_widget.h"
+#include "shell/bar/widgets/job_progress_widget_definition.h"
 #include "shell/bar/widgets/keyboard_layout_widget.h"
 #include "shell/bar/widgets/keyboard_layout_widget_definition.h"
 #include "shell/bar/widgets/launcher_widget.h"
@@ -184,7 +187,10 @@ std::unique_ptr<Widget> WidgetFactory::create(
             );
           }},
       {"caffeine", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
-            return createWidget<IdleInhibitorWidget>(context.contentScale, f.m_idleInhibitor);
+            return createWidget<IdleInhibitorWidget>(
+                context.contentScale, f.m_idleInhibitor,
+                caffeineWidgetDefinition().resolve(context.config, context.settingContext)
+            );
           }},
       {"clipboard", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             if (!f.m_config.shell.clipboardEnabled) {
@@ -272,6 +278,11 @@ std::unique_ptr<Widget> WidgetFactory::create(
       {"power_profile", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<PowerProfileWidget>(context.contentScale, f.m_powerProfiles);
           }},
+      {"job_progress", [](const WidgetFactory& /*f*/, const BuiltinWidgetContext& context) {
+            return createWidget<JobProgressWidget>(
+                context.contentScale, jobProgressWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
       {"privacy", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<PrivacyWidget>(
                 context.contentScale, f.m_audio, &f.m_configService,
@@ -324,6 +335,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
                     .barPosition = context.barPosition,
                     .barName = context.barName,
                     .widgetName = context.name,
+                    .audio = f.m_audio,
                 }
             );
           }},

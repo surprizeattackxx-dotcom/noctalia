@@ -44,7 +44,9 @@
 #include "launcher/session_provider.h"
 #include "launcher/wallpaper_provider.h"
 #include "launcher/window_provider.h"
+#include "notification/job_progress.h"
 #include "notification/notifications.h"
+#include "notification/quiet_hours.h"
 #include "pipewire/pipewire_service.h"
 #include "pipewire/pipewire_spectrum.h"
 #include "pipewire/sound_player.h"
@@ -83,6 +85,8 @@
 #include "system/keyboard_backlight_service.h"
 #include "system/process.h"
 #include "system/system_monitor_service.h"
+#include "time/time_format.h"
+#include "ui/app_icon_colorization.h"
 #include "ui/controls/input.h"
 #include "ui/style.h"
 
@@ -91,6 +95,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdint>
+#include <ctime>
 #include <filesystem>
 #include <limits>
 #include <optional>
@@ -146,24 +151,44 @@ void Application::scheduleNotificationShellRefresh() {
   });
 }
 
-void Application::syncLockScreenDoNotDisturb() {
-  const bool shouldEnable = m_lockScreen.isActive() && m_configService.config().lockscreen.dnd;
-  if (shouldEnable) {
-    if (!m_notificationManager.doNotDisturb()) {
-      m_lockScreenAutoDnd = true;
-      m_notificationManager.setDoNotDisturb(true);
+void Application::syncQuietHours() {
+  const NotificationConfig& cfg = m_configService.config().notification;
+  bool inside = false;
+  if (cfg.quietHours) {
+    const auto start = quiet_hours::parseClockMinutes(cfg.quietHoursStart);
+    const auto end = quiet_hours::parseClockMinutes(cfg.quietHoursEnd);
+    if (start.has_value() && end.has_value()) {
+      const std::time_t now = std::time(nullptr);
+      std::tm local{};
+      localtime_r(&now, &local);
+      inside = quiet_hours::contains(*start, *end, local.tm_hour * 60 + local.tm_min);
     }
+  }
+  if (inside == m_quietHoursActive) {
     return;
   }
-  if (m_lockScreenAutoDnd) {
-    m_lockScreenAutoDnd = false;
-    m_notificationManager.setDoNotDisturb(false);
-  }
+  m_quietHoursActive = inside;
+
+  setAutomaticDoNotDisturb(AutomaticDndState::Owner::QuietHours, inside);
+  // Report the schedule edge, not a DND-off transition: game/lock/manual requests may remain.
+  kLog.info("quiet hours {}", inside ? "started" : "ended");
+}
+
+void Application::setAutomaticDoNotDisturb(AutomaticDndState::Owner owner, bool active) {
+  const bool enabled = m_automaticDnd.setOwner(owner, active, m_notificationManager.doNotDisturb());
+  m_notificationManager.setDoNotDisturb(enabled);
+}
+
+void Application::syncLockScreenDoNotDisturb() {
+  setAutomaticDoNotDisturb(
+      AutomaticDndState::Owner::LockScreen, m_lockScreen.isActive() && m_configService.config().lockscreen.dnd
+  );
 }
 
 void Application::syncNotificationDaemon() {
   if (m_bus == nullptr) {
     m_notificationPollSource.setDbusService(nullptr);
+    m_kdeJobViewServer.reset();
     m_notificationDbus.reset();
     m_notificationDaemonEnabled.reset();
     m_notificationDaemonInitFailed = false;
@@ -179,6 +204,7 @@ void Application::syncNotificationDaemon() {
       kLog.info("notification daemon disabled by config");
     }
     m_notificationPollSource.setDbusService(nullptr);
+    m_kdeJobViewServer.reset();
     m_notificationDbus.reset();
     m_notificationDaemonInitFailed = false;
     return;
@@ -191,6 +217,7 @@ void Application::syncNotificationDaemon() {
     }
     kLog.info("notification daemon connection lost; re-registering");
     m_notificationPollSource.setDbusService(nullptr);
+    m_kdeJobViewServer.reset();
     m_notificationDbus.reset();
   }
 
@@ -203,6 +230,14 @@ void Application::syncNotificationDaemon() {
     m_notificationPollSource.setDbusService(m_notificationDbus.get());
     m_notificationDaemonInitFailed = false;
     kLog.info("listening on org.freedesktop.Notifications");
+    if (compositors::isKde()) {
+      try {
+        JobProgress::instance().setChangeCallback([this] { m_bar.refresh(); });
+        m_kdeJobViewServer = std::make_unique<KdeJobViewServer>(*m_bus, m_notificationManager);
+      } catch (const std::exception& e) {
+        kLog.warn("KDE job progress unavailable: {}", e.what());
+      }
+    }
   } catch (const std::exception& ownerError) {
     if (compositors::isKde()) {
       try {
@@ -213,6 +248,7 @@ void Application::syncNotificationDaemon() {
         return;
       } catch (const std::exception& kdeError) {
         kLog.warn("notifications disabled: {}", kdeError.what());
+        m_kdeJobViewServer.reset();
         m_notificationDbus.reset();
         m_notificationPollSource.setDbusService(nullptr);
         m_notificationDaemonInitFailed = true;
@@ -224,6 +260,7 @@ void Application::syncNotificationDaemon() {
     }
 
     kLog.warn("notifications disabled: {}", ownerError.what());
+    m_kdeJobViewServer.reset();
     m_notificationDbus.reset();
     m_notificationPollSource.setDbusService(nullptr);
     m_notificationDaemonInitFailed = true;
@@ -1221,6 +1258,7 @@ void Application::initSystemBusServices() {
           // fade-complete cleanup races with process freeze.
           m_idleGraceOverlay.hide();
           if (sleeping) {
+            m_hookManager.fire(HookKind::SystemSuspending);
             // Sleep-related locks must never offer passwordless unlock: revoke
             // before handling the transition so locks already pending or engaged
             // lose the window, and idempotently again after the lock armed below.
@@ -1278,6 +1316,7 @@ void Application::initSystemBusServices() {
           m_skipLockOnNextSleep = false;
           m_releaseSleepDelayWhenLocked = false;
           m_screenTimeService.setSuspendPaused(false);
+          m_hookManager.fire(HookKind::SystemResumed);
           if (m_configService.shouldLockBeforeSuspend() && m_logindService != nullptr) {
             m_logindService->acquireSleepDelayInhibit();
           }
@@ -1572,7 +1611,8 @@ void Application::initBrightnessAndPipewire() {
 
   try {
     m_brightnessService = std::make_unique<BrightnessService>(
-        m_systemBus.get(), m_compositorPlatform, m_configService.config().brightness, m_configService.config().location
+        m_systemBus.get(), m_compositorPlatform, m_configService.config().brightness, m_configService.config().location,
+        BrightnessDdcRetryDelays{}, BrightnessScheduleTiming{}, BrightnessClockFn{}, m_bus.get()
     );
     m_brightnessService->setChangeCallback([this, shouldRefreshControlCenter] {
       if (!m_brightnessService->lastChangeWasScheduled()) {
@@ -1919,6 +1959,18 @@ void Application::initSessionBusServices() {
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
     }
+  });
+  m_weatherService.setRainAlertCallback([this](const WeatherRainAlert& alert) {
+    const auto& fmt = m_configService.config().shell.timeFormat;
+    const std::string when = formatIsoTime(alert.timeIso, fmt.c_str());
+    m_notificationManager.addInternal(
+        i18n::tr("notifications.internal.weather"),
+        i18n::tr(alert.snow ? "notifications.internal.snow-soon-title" : "notifications.internal.rain-soon-title"),
+        i18n::tr(
+            "notifications.internal.rain-soon-body", "time", when, "percent", alert.percent, "hours", alert.hoursAhead
+        ),
+        Urgency::Normal, kDefaultNotificationTimeout * 2, std::string("noctalia-glyph:weather-cloud-rain")
+    );
   });
   m_weatherService.addChangeCallback([this, shouldRefreshControlCenter] {
     m_bar.refresh();

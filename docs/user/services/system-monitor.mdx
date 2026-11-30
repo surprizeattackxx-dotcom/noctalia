@@ -12,6 +12,7 @@ The system monitor samples CPU, memory, network, load, temperature, GPU, and dis
 [system.monitor]
 enabled = true
 cpu_temp_sensor_path = ""
+temperature_unit = "celsius"
 cpu_poll_seconds = 2.0
 gpu_poll_seconds = 5.0
 memory_poll_seconds = 2.0
@@ -88,6 +89,8 @@ All widgets and the System tab share one catalog of stats. Each widget picks one
 - A stat whose source is missing (such as VRAM on an integrated GPU) shows as unavailable, not zero. See [GPU data sources](#gpu-data-sources).
 - Per-widget `path` selects the mount the four disk stats measure.
 - Per-widget `interface` selects the `/proc/net/dev` interface (such as `wlan0` or `enp5s0`) for `net_rx`/`net_tx`; empty = the aggregate total.
+
+On NVIDIA GPUs, the tooltip of a `gpu_vram` or `gpu_vram_used` widget also lists the five programs using the most video memory (grouped by program name, smaller than 16 MiB left out), for example `rs2client.exe 2.5 GiB`. The list is sampled with the VRAM stat and needs a driver that provides the NVML `_v3` process queries; without them the tooltip shows the usual stats only.
 
 ## GPU data sources
 
